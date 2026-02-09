@@ -10,6 +10,7 @@ import {
   TextInput,
   Modal,
   Alert,
+  Image,
   Platform,
   KeyboardAvoidingView,
 } from 'react-native';
@@ -18,20 +19,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { apiService } from '../../src/services/api';
 import { format } from 'date-fns';
+import * as ImagePicker from 'expo-image-picker';
 
 const REQUEST_TYPES = [
-  { id: 'maintenance', label: 'Maintenance', icon: 'construct', color: '#F59E0B' },
-  { id: 'plumbing', label: 'Plumbing', icon: 'water', color: '#3B82F6' },
-  { id: 'electrical', label: 'Electrical', icon: 'flash', color: '#EF4444' },
-  { id: 'aircon', label: 'Air Conditioning', icon: 'snow', color: '#06B6D4' },
-  { id: 'cleaning', label: 'Cleaning', icon: 'sparkles', color: '#22C55E' },
-  { id: 'pest', label: 'Pest Control', icon: 'bug', color: '#8B5CF6' },
-  { id: 'furniture', label: 'Furniture', icon: 'bed', color: '#EC4899' },
-  { id: 'other', label: 'Other', icon: 'ellipsis-horizontal', color: '#6B7280' },
+  { id: 'maintenance', label: 'Maintenance', icon: 'construct', color: '#083763' },
+  { id: 'plumbing', label: 'Plumbing', icon: 'water', color: '#083763' },
+  { id: 'electrical', label: 'Electrical', icon: 'flash', color: '#083763' },
+  { id: 'aircon', label: 'Air Conditioning', icon: 'snow', color: '#083763' },
+  { id: 'cleaning', label: 'Cleaning', icon: 'sparkles', color: '#083763' },
+  { id: 'pest', label: 'Pest Control', icon: 'bug', color: '#083763' },
+  { id: 'furniture', label: 'Furniture', icon: 'bed', color: '#083763' },
+  { id: 'other', label: 'Other', icon: 'ellipsis-horizontal', color: '#083763' },
 ];
 
 const URGENCY_LEVELS = [
-  { id: 'low', label: 'Low', description: 'Can wait a few days', color: '#22C55E' },
+  { id: 'low', label: 'Low', description: 'Can wait a few days', color: '#22C55E', backgroundColor: '#22C55E' },
   { id: 'normal', label: 'Normal', description: 'Within 1-2 days', color: '#F59E0B' },
   { id: 'high', label: 'Urgent', description: 'Needs immediate attention', color: '#EF4444' },
 ];
@@ -42,6 +44,7 @@ export default function ServicesScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showModal, setShowModal] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState('new');
   const pollingRef = useRef(null);
@@ -49,6 +52,10 @@ export default function ServicesScreen() {
   const [selectedType, setSelectedType] = useState(null);
   const [selectedUrgency, setSelectedUrgency] = useState('normal');
   const [description, setDescription] = useState('');
+  const [otherDetails, setOtherDetails] = useState('');
+  const [photoUris, setPhotoUris] = useState([]);
+  const [location, setLocation] = useState('');
+  const [roomNumber, setRoomNumber] = useState('');
 
   const fetchRequests = async () => {
     try {
@@ -78,11 +85,17 @@ export default function ServicesScreen() {
 
   const handleSubmit = async () => {
     if (!selectedType) { Alert.alert('Error', 'Please select a service type'); return; }
+    if (selectedType === 'other' && !otherDetails.trim()) { Alert.alert('Error', 'Please specify your request'); return; }
     if (!description.trim()) { Alert.alert('Error', 'Please describe your concern'); return; }
+    if (!location.trim()) { Alert.alert('Error', 'Please enter the location.'); return; }
+    if (!roomNumber.trim()) { Alert.alert('Error', 'Please enter the room number.'); return; }
 
     setSubmitting(true);
     try {
-      await apiService.createMaintenance({ request_type: selectedType, description: description.trim(), urgency: selectedUrgency });
+      const combinedDescription = selectedType === 'other'
+        ? `Location: ${location.trim()}. Room: ${roomNumber.trim()}. Other: ${otherDetails.trim()}. ${description.trim()}`
+        : `Location: ${location.trim()}. Room: ${roomNumber.trim()}. ${description.trim()}`;
+      await apiService.createMaintenance({ request_type: selectedType, description: combinedDescription, urgency: selectedUrgency });
       Alert.alert('Request Submitted', 'Your service request has been submitted successfully.', [{ text: 'OK', onPress: () => { setShowModal(false); resetForm(); fetchRequests(); }}]);
     } catch (error) {
       Alert.alert('Error', 'Failed to submit request. Please try again.');
@@ -91,7 +104,39 @@ export default function ServicesScreen() {
     }
   };
 
-  const resetForm = () => { setSelectedType(null); setSelectedUrgency('normal'); setDescription(''); };
+  const resetForm = () => { setSelectedType(null); setSelectedUrgency('normal'); setDescription(''); setOtherDetails(''); setPhotoUris([]); setLocation(''); setRoomNumber(''); };
+
+  const handlePickPhoto = async () => {
+    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permissionResult.granted) {
+      Alert.alert('Permission Required', 'Please allow access to your photo library.');
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsMultipleSelection: true,
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.8,
+    });
+
+    if (!result.canceled && result.assets?.length) {
+      setPhotoUris(result.assets.map((asset) => asset.uri));
+    }
+  };
+
+  const confirmCloseModal = () => {
+    setShowCloseConfirm(true);
+  };
+
+  const handleCloseConfirm = (confirmed) => {
+    setShowCloseConfirm(false);
+    if (confirmed) {
+      setShowModal(false);
+      resetForm();
+    }
+  };
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -112,13 +157,16 @@ export default function ServicesScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Services & Inquiries</Text>
-        <View style={styles.refreshIndicator}><Ionicons name="sync" size={18} color="#9CA3AF" /></View>
+        <Text style={styles.headerTitle}>Services</Text>
+        <View style={styles.headerActions}>
+         
+          <View style={styles.bellIndicator}><Ionicons name="notifications-outline" size={25} color="#083763" /></View>
+        </View>
       </View>
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#1E3A5F']} />} showsVerticalScrollIndicator={false}>
         <TouchableOpacity style={styles.submitCard} onPress={() => setShowModal(true)}>
-          <View style={styles.submitIcon}><Ionicons name="add-circle" size={32} color="#F97316" /></View>
+          <View style={styles.submitIcon}><Ionicons name="add-circle" size={32} color="#FF6900" /></View>
           <View style={styles.submitContent}>
             <Text style={styles.submitTitle}>Submit New Inquiry</Text>
             <Text style={styles.submitDescription}>Report issues, request maintenance, or send concerns</Text>
@@ -186,13 +234,13 @@ export default function ServicesScreen() {
         <Ionicons name="chatbubble-ellipses" size={28} color="#FFFFFF" />
       </TouchableOpacity>
 
-      <Modal visible={showModal} animationType="slide" transparent={true} onRequestClose={() => setShowModal(false)}>
+      <Modal visible={showModal} animationType="slide" transparent={true} onRequestClose={confirmCloseModal}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContainer}>
           <View style={styles.modalOverlay}>
             <View style={styles.modalContent}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Submit Inquiry</Text>
-                <TouchableOpacity onPress={() => { setShowModal(false); resetForm(); }}><Ionicons name="close" size={24} color="#6B7280" /></TouchableOpacity>
+                <TouchableOpacity onPress={confirmCloseModal}><Ionicons name="close" size={24} color="#6B7280" /></TouchableOpacity>
               </View>
               <ScrollView showsVerticalScrollIndicator={false}>
                 <Text style={styles.modalSectionTitle}>Select Service Type</Text>
@@ -206,18 +254,79 @@ export default function ServicesScreen() {
                     </TouchableOpacity>
                   ))}
                 </View>
+                {selectedType === 'other' && (
+                  <>
+                    <Text style={styles.modalSectionTitle}>Specify Request</Text>
+                    <TextInput
+                      style={styles.otherInput}
+                      placeholder="Please specify your request"
+                      placeholderTextColor="#9CA3AF"
+                      value={otherDetails}
+                      onChangeText={setOtherDetails}
+                    />
+                  </>
+                )}
+                <Text style={styles.modalSectionTitle}>Location</Text>
+                <TextInput
+                  style={styles.otherInput}
+                  placeholder="Enter location"
+                  placeholderTextColor="#9CA3AF"
+                  value={location}
+                  onChangeText={setLocation}
+                />
+                <Text style={styles.modalSectionTitle}>Room Number</Text>
+                <TextInput
+                  style={styles.otherInput}
+                  placeholder="Enter room number"
+                  placeholderTextColor="#9CA3AF"
+                  value={roomNumber}
+                  onChangeText={setRoomNumber}
+                />
                 <Text style={styles.modalSectionTitle}>Urgency Level</Text>
                 <View style={styles.urgencyOptions}>
                   {URGENCY_LEVELS.map((level) => (
-                    <TouchableOpacity key={level.id} style={[styles.urgencyOption, selectedUrgency === level.id && { borderColor: level.color, borderWidth: 2 }]} onPress={() => setSelectedUrgency(level.id)}>
-                      <View style={[styles.urgencyDot, { backgroundColor: level.color }]} />
-                      <View style={styles.urgencyContent}><Text style={styles.urgencyLabel}>{level.label}</Text><Text style={styles.urgencyDesc}>{level.description}</Text></View>
-                      {selectedUrgency === level.id && <Ionicons name="checkmark-circle" size={22} color={level.color} />}
+                    <TouchableOpacity
+                      key={level.id}
+                      style={[
+                        styles.urgencyOption,
+                        selectedUrgency === level.id && {
+                          backgroundColor: `${level.color}12`,
+                          borderColor: level.color,
+                          borderWidth: 2,
+                        },
+                      ]}
+                      onPress={() => setSelectedUrgency(level.id)}
+                    >
+                      <View style={styles.urgencyContent}>
+                        <Text style={styles.urgencyLabel}>{level.label}</Text>
+                        <Text style={styles.urgencyDesc}>{level.description}</Text>
+                      </View>
                     </TouchableOpacity>
                   ))}
                 </View>
                 <Text style={styles.modalSectionTitle}>Describe Your Concern</Text>
                 <TextInput style={styles.descriptionInput} placeholder="Please provide details..." placeholderTextColor="#9CA3AF" multiline numberOfLines={4} textAlignVertical="top" value={description} onChangeText={setDescription} />
+                <Text style={styles.modalSectionTitle}>Add Photo</Text>
+                <TouchableOpacity style={styles.photoCard} onPress={handlePickPhoto}>
+                  {photoUris.length > 0 ? (
+                    <>
+                      <View style={styles.photoGrid}>
+                        {photoUris.map((uri, index) => (
+                          <Image key={`${uri}-${index}`} source={{ uri }} style={styles.photoPreview} />
+                        ))}
+                      </View>
+                      <View style={styles.addMoreRow}>
+                        <Ionicons name="add" size={18} color="#083763" />
+                        <Text style={styles.addMoreText}>Add more</Text>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Ionicons name="camera" size={24} color="#083763" />
+                      <Text style={styles.photoText}>Tap to add photos</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
                 <TouchableOpacity style={[styles.submitButton, submitting && styles.submitButtonDisabled]} onPress={handleSubmit} disabled={submitting}>
                   {submitting ? <ActivityIndicator color="#FFFFFF" /> : <><Ionicons name="send" size={20} color="#FFFFFF" /><Text style={styles.submitButtonText}>Submit Request</Text></>}
                 </TouchableOpacity>
@@ -225,6 +334,23 @@ export default function ServicesScreen() {
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal visible={showCloseConfirm} animationType="fade" transparent onRequestClose={() => handleCloseConfirm(false)}>
+        <View style={styles.confirmOverlay}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>Discard changes?</Text>
+            <Text style={styles.confirmText}>Your current request details will be cleared.</Text>
+            <View style={styles.confirmActions}>
+              <TouchableOpacity style={styles.confirmButton} onPress={() => handleCloseConfirm(false)}>
+                <Text style={styles.confirmButtonText}>No</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.confirmButton, styles.confirmButtonPrimary]} onPress={() => handleCloseConfirm(true)}>
+                <Text style={styles.confirmButtonTextPrimary}>Yes</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -235,14 +361,16 @@ const styles = StyleSheet.create({
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#F5F5F5' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 16, backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
   headerTitle: { fontSize: 20, fontWeight: 'bold', color: '#1E3A5F' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   refreshIndicator: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' },
+  bellIndicator: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' },
   scrollView: { flex: 1 },
   scrollContent: { padding: 16 },
-  submitCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, marginBottom: 16, borderWidth: 2, borderColor: '#FFF7ED', borderStyle: 'dashed' },
+  submitCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#083763', borderRadius: 16, padding: 16, marginBottom: 16 },
   submitIcon: { marginRight: 14 },
   submitContent: { flex: 1 },
-  submitTitle: { fontSize: 16, fontWeight: '600', color: '#1E3A5F', marginBottom: 4 },
-  submitDescription: { fontSize: 13, color: '#6B7280' },
+  submitTitle: { fontSize: 16, fontWeight: '600', color: '#FFFFFF', marginBottom: 4 },
+  submitDescription: { fontSize: 13, color: 'rgba(255,255,255,0.8)' },
   quickServicesCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, marginBottom: 16 },
   sectionTitle: { fontSize: 16, fontWeight: '600', color: '#1E3A5F', marginBottom: 14 },
   servicesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
@@ -283,14 +411,39 @@ const styles = StyleSheet.create({
   typeIcon: { width: 40, height: 40, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginBottom: 6 },
   typeLabel: { fontSize: 10, color: '#6B7280', textAlign: 'center' },
   typeLabelSelected: { color: '#F97316', fontWeight: '600' },
-  urgencyOptions: { gap: 10, marginBottom: 16 },
-  urgencyOption: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB', borderRadius: 12, padding: 14, borderWidth: 1, borderColor: '#E5E7EB' },
-  urgencyDot: { width: 12, height: 12, borderRadius: 6, marginRight: 12 },
-  urgencyContent: { flex: 1 },
-  urgencyLabel: { fontSize: 14, fontWeight: '600', color: '#1E3A5F' },
-  urgencyDesc: { fontSize: 12, color: '#6B7280' },
+  urgencyOptions: { flexDirection: 'row', gap: 10, marginBottom: 16 },
+  urgencyOption: { flex: 1, alignItems: 'center', backgroundColor: '#F9FAFB', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 8, borderWidth: 1, borderColor: '#E5E7EB' },
+  urgencyContent: { alignItems: 'center' },
+  urgencyLabel: { fontSize: 13, fontWeight: '600', color: '#1E3A5F' },
+  urgencyDesc: { fontSize: 11, color: '#6B7280', textAlign: 'center', marginTop: 2 },
   descriptionInput: { backgroundColor: '#F9FAFB', borderRadius: 12, padding: 16, fontSize: 15, color: '#1F2937', minHeight: 120, marginBottom: 20 },
+  photoCard: {
+    backgroundColor: '#F9FAFB',
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 20,
+  },
+  photoText: { fontSize: 13, color: '#6B7280', fontWeight: '500' },
+  photoGrid: { width: '100%', flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  photoPreview: { width: '48%', height: 120, borderRadius: 10 },
+  addMoreRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
+  addMoreText: { fontSize: 13, color: '#083763', fontWeight: '600' },
+  otherInput: { backgroundColor: '#F9FAFB', borderRadius: 12, padding: 14, fontSize: 15, color: '#1F2937', marginBottom: 12 },
   submitButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: '#1E3A5F', borderRadius: 12, paddingVertical: 16, gap: 8, marginBottom: 20 },
   submitButtonDisabled: { opacity: 0.7 },
   submitButtonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
+  confirmOverlay: { flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.55)', justifyContent: 'center', padding: 24 },
+  confirmCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20 },
+  confirmTitle: { fontSize: 16, fontWeight: '700', color: '#1E3A5F', marginBottom: 6 },
+  confirmText: { fontSize: 13, color: '#6B7280', marginBottom: 16 },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  confirmButton: { paddingVertical: 10, paddingHorizontal: 16, borderRadius: 10, backgroundColor: '#F3F4F6' },
+  confirmButtonPrimary: { backgroundColor: '#1E3A5F' },
+  confirmButtonText: { fontSize: 13, fontWeight: '600', color: '#1E3A5F' },
+  confirmButtonTextPrimary: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
 });

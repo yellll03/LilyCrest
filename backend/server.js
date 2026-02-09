@@ -12,12 +12,13 @@ const apiRoutes = require('./routes');
 
 // Initialize Express app
 const app = express();
-const PORT = process.env.PORT || 8001;
+const PORT = process.env.PORT || 8002;
 
 // Middleware - CORS Configuration
 app.use(cors({
   origin: [
     'http://localhost:8081',
+    'http://localhost:8082',
     'http://localhost:3000',
     'http://localhost:19006',
   ],

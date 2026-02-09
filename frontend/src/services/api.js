@@ -1,7 +1,7 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'https://housing-connect-4.preview.emergentagent.com';
+const BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL || 'http://localhost:8002';
 
 export const api = axios.create({
   baseURL: `${BACKEND_URL}/api`,
@@ -70,9 +70,9 @@ export const apiService = {
   
   // AI Chatbot
   sendChatMessage: (message, sessionId) => 
-    axios.post(`${BACKEND_URL}:8002/api/chatbot/message`, { message, session_id: sessionId }),
+    axios.post(`${BACKEND_URL}/api/chatbot/message`, { message, session_id: sessionId }),
   resetChatSession: (sessionId) =>
-    axios.post(`${BACKEND_URL}:8002/api/chatbot/reset`, { session_id: sessionId }),
+    axios.post(`${BACKEND_URL}/api/chatbot/reset`, { session_id: sessionId }),
   
   // Support Tickets
   getMyTickets: (status) => api.get('/tickets/me', { params: { status } }),
