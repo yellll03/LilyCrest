@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useTheme } from '../src/context/ThemeContext';
 
-const HOUSE_RULES = [
+export const HOUSE_RULES = [
   {
     title: '1. Quiet Hours',
     icon: 'volume-mute',

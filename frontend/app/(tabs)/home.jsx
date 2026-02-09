@@ -10,6 +10,7 @@ import {
   Image,
   TextInput,
   Platform,
+  Modal,
   Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +19,7 @@ import { apiService } from '../../src/services/api';
 import { format } from 'date-fns';
 import { useRouter } from 'expo-router';
 import AppHeader from '../../src/components/AppHeader';
+import { HOUSE_RULES } from '../house-rules';
 
 export default function HomeScreen() {
   const { user } = useAuth();
@@ -25,14 +27,24 @@ export default function HomeScreen() {
   const [dashboardData, setDashboardData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchFocused, setSearchFocused] = useState(false);
+  const [detailsVisible, setDetailsVisible] = useState(false);
+  const [maintenanceRequests, setMaintenanceRequests] = useState([]);
   const pollingRef = useRef(null);
 
   const fetchDashboard = async () => {
     try {
-      const response = await apiService.getDashboard();
-      setDashboardData(response.data);
+      const [dashboardResult, maintenanceResult] = await Promise.allSettled([
+        apiService.getDashboard(),
+        apiService.getMyMaintenance(),
+      ]);
+
+      if (dashboardResult.status === 'fulfilled') {
+        setDashboardData(dashboardResult.value.data);
+      }
+
+      if (maintenanceResult.status === 'fulfilled') {
+        setMaintenanceRequests(maintenanceResult.value.data || []);
+      }
     } catch (error) {
       console.error('Dashboard fetch error:', error);
     } finally {
@@ -74,6 +86,11 @@ export default function HomeScreen() {
     );
   }
 
+  const activeMaintenance = maintenanceRequests.filter((request) => request.status !== 'completed');
+  const latestMaintenance = activeMaintenance
+    .slice()
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0];
+
   return (
     <View style={styles.container}>
       <AppHeader />
@@ -85,26 +102,7 @@ export default function HomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#1E3A5F']} />
         }
         showsVerticalScrollIndicator={false}
-      >
-        {/* Search Bar */}
-        <View style={[styles.searchContainer, searchFocused && styles.searchContainerFocused]}>
-          <Ionicons name="search" size={20} color="#9CA3AF" />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search information..."
-            placeholderTextColor="#9CA3AF"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            returnKeyType="search"
-          />
-          {searchQuery.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchQuery('')}>
-              <Ionicons name="close-circle" size={20} color="#9CA3AF" />
-            </TouchableOpacity>
-          )}
-        </View>
+  >
 
         {/* Location Card */}
         <TouchableOpacity style={styles.locationCard} onPress={openMap}>
@@ -200,60 +198,81 @@ export default function HomeScreen() {
               </View>
             </View>
           </View>
-        </View>
-
-        {/* Room Amenities */}
-        <View style={styles.amenitiesCard}>
-          <Text style={styles.cardTitle}>Room Amenities</Text>
-          <View style={styles.amenitiesGrid}>
-            {(dashboardData?.room?.amenities || ['WiFi', 'Air Conditioning', 'Shared Bathroom']).map((amenity, index) => (
-              <View key={index} style={styles.amenityItem}>
-                <Ionicons 
-                  name={
-                    amenity.toLowerCase().includes('wifi') ? 'wifi' :
-                    amenity.toLowerCase().includes('air') ? 'snow' :
-                    amenity.toLowerCase().includes('toilet') || amenity.toLowerCase().includes('bathroom') ? 'water' :
-                    amenity.toLowerCase().includes('kitchen') ? 'restaurant' :
-                    'checkmark-circle'
-                  } 
-                  size={18} 
-                  color="#F97316" 
-                />
-                <Text style={styles.amenityText}>{amenity}</Text>
-              </View>
-            ))}
+          <View style={styles.tenancyActions}>
+            <TouchableOpacity
+              style={styles.viewDetailsButton}
+              onPress={() => setDetailsVisible(true)}
+            >
+              <Text style={styles.viewDetailsText}>View Details</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Quick Actions */}
-        <View style={styles.quickActionsCard}>
-          <Text style={styles.cardTitle}>Quick Actions</Text>
-          <View style={styles.actionsGrid}>
-            <TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(tabs)/billing')}>
-              <View style={[styles.actionIcon, { backgroundColor: '#DBEAFE' }]}>
-                <Ionicons name="card" size={24} color="#3B82F6" />
-              </View>
-              <Text style={styles.actionText}>Pay Bills</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(tabs)/services')}>
-              <View style={[styles.actionIcon, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="construct" size={24} color="#F59E0B" />
-              </View>
-              <Text style={styles.actionText}>Request Service</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(tabs)/announcements')}>
-              <View style={[styles.actionIcon, { backgroundColor: '#DCFCE7' }]}>
-                <Ionicons name="megaphone" size={24} color="#22C55E" />
-              </View>
-              <Text style={styles.actionText}>News</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.actionItem} onPress={() => router.push('/(tabs)/chatbot')}>
-              <View style={[styles.actionIcon, { backgroundColor: '#FFF7ED' }]}>
-                <Ionicons name="chatbubbles" size={24} color="#F97316" />
-              </View>
-              <Text style={styles.actionText}>Get Help</Text>
-            </TouchableOpacity>
+        {/* Bills and Payments */}
+        <View style={styles.billingCard}>
+          <Text style={styles.cardTitle}>Bills and Payments</Text>
+          <View style={styles.billingRow}>
+            <Text style={styles.billingLabel}>Next Due Date</Text>
+            <Text style={styles.billingValue}>
+              {dashboardData?.latest_bill?.due_date
+                ? format(new Date(dashboardData.latest_bill.due_date), 'MMM dd, yyyy')
+                : 'Not available'}
+            </Text>
           </View>
+          <View style={styles.billingRow}>
+            <Text style={styles.billingLabel}>Amount Due</Text>
+            <Text style={styles.billingAmount}>
+              {dashboardData?.latest_bill?.amount != null
+                ? `₱${dashboardData.latest_bill.amount.toLocaleString()}`
+                : 'Not available'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            style={styles.billingButton}
+            onPress={() => router.push('/(tabs)/billing')}
+          >
+            <Text style={styles.billingButtonText}>View Details</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Maintenance */}
+        <View style={styles.billingCard}>
+          <Text style={styles.cardTitle}>Maintenance</Text>
+          {latestMaintenance ? (
+            <>
+              <View style={styles.maintenanceRow}>
+                <Text style={styles.maintenanceLabel}>Status</Text>
+                <Text style={styles.maintenanceValue}>
+                  {latestMaintenance.status === 'in_progress'
+                    ? 'In Progress'
+                    : latestMaintenance.status.charAt(0).toUpperCase() + latestMaintenance.status.slice(1)}
+                </Text>
+              </View>
+              <View style={styles.maintenanceRow}>
+                <Text style={styles.maintenanceLabel}>Type</Text>
+                <Text style={styles.maintenanceValue}>{latestMaintenance.request_type}</Text>
+              </View>
+              <View style={styles.maintenanceRow}>
+                <Text style={styles.maintenanceLabel}>Requested</Text>
+                <Text style={styles.maintenanceValue}>
+                  {latestMaintenance.created_at
+                    ? format(new Date(latestMaintenance.created_at), 'MMM dd, yyyy')
+                    : 'Not available'}
+                </Text>
+              </View>
+              <Text style={styles.maintenanceDescription} numberOfLines={2}>
+                {latestMaintenance.description}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.maintenanceEmpty}>No Active Request</Text>
+          )}
+          <TouchableOpacity
+            style={styles.billingButton}
+            onPress={() => router.push('/(tabs)/services')}
+          >
+            <Text style={styles.billingButtonText}>View Details</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Spacer for tab bar */}
@@ -267,6 +286,107 @@ export default function HomeScreen() {
       >
         <Ionicons name="chatbubble-ellipses" size={28} color="#FFFFFF" />
       </TouchableOpacity>
+
+      <Modal
+        animationType="fade"
+        transparent
+        visible={detailsVisible}
+        onRequestClose={() => setDetailsVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Room Details</Text>
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                onPress={() => setDetailsVisible(false)}
+              >
+                <Ionicons name="close" size={20} color="#1E3A5F" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Image
+                source={{ uri: dashboardData?.room?.images?.[0] || 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?w=800' }}
+                style={styles.modalImage}
+              />
+
+              <View style={styles.modalSection}>
+                <Text style={styles.modalRoomTitle}>
+                  Room {dashboardData?.room?.room_number || '---'}
+                </Text>
+                <Text style={styles.modalRoomType}>
+                  {dashboardData?.room?.room_type || 'Standard'}
+                </Text>
+              </View>
+
+              <View style={styles.modalInfoGrid}>
+                <View style={styles.modalInfoItem}>
+                  <Text style={styles.modalInfoLabel}>Floor</Text>
+                  <Text style={styles.modalInfoValue}>{dashboardData?.room?.floor || 1}</Text>
+                </View>
+                <View style={styles.modalInfoItem}>
+                  <Text style={styles.modalInfoLabel}>Bed Type</Text>
+                  <Text style={styles.modalInfoValue}>{dashboardData?.room?.bed_type || 'N/A'}</Text>
+                </View>
+                <View style={styles.modalInfoItem}>
+                  <Text style={styles.modalInfoLabel}>Capacity</Text>
+                  <Text style={styles.modalInfoValue}>{dashboardData?.room?.capacity || 0} pax</Text>
+                </View>
+                <View style={styles.modalInfoItem}>
+                  <Text style={styles.modalInfoLabel}>Monthly Rate</Text>
+                  <Text style={styles.modalInfoValue}>
+                    ₱{(dashboardData?.room?.price || 0).toLocaleString()}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.modalSection}>
+                <Text style={styles.modalSectionTitle}>Tenancy Dates</Text>
+                <View style={styles.modalDateRow}>
+                  <Text style={styles.modalDateLabel}>Move-in</Text>
+                  <Text style={styles.modalDateValue}>
+                    {dashboardData?.assignment?.move_in_date
+                      ? format(new Date(dashboardData.assignment.move_in_date), 'MMM dd, yyyy')
+                      : 'Not assigned'}
+                  </Text>
+                </View>
+                <View style={styles.modalDateRow}>
+                  <Text style={styles.modalDateLabel}>Contract End</Text>
+                  <Text style={styles.modalDateValue}>
+                    {dashboardData?.assignment?.move_out_date
+                      ? format(new Date(dashboardData.assignment.move_out_date), 'MMM dd, yyyy')
+                      : 'Not assigned'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.modalSection}>
+                <Text style={styles.modalSectionTitle}>Amenities</Text>
+                <View style={styles.modalAmenities}>
+                  {(dashboardData?.room?.amenities || ['WiFi', 'Air Conditioning', 'Shared Bathroom']).map((amenity, index) => (
+                    <View key={index} style={styles.modalAmenityChip}>
+                      <Text style={styles.modalAmenityText}>{amenity}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.modalSection}>
+                <Text style={styles.modalSectionTitle}>House Rules</Text>
+                {HOUSE_RULES.map((section, index) => (
+                  <View key={index} style={styles.modalRulesSection}>
+                    <Text style={styles.modalRuleTitle}>{section.title}</Text>
+                    <Text style={styles.modalRuleParagraph}>
+                      {section.rules.join('. ')}.
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -328,7 +448,7 @@ const styles = StyleSheet.create({
     }),
   },
   tenancyHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  cardTitle: { fontSize: 17, fontWeight: '600', color: '#1E3A5F' },
+  cardTitle: { fontSize: 17, fontWeight: 'bold', color: '#1E3A5F' },
   activeStatusBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#DCFCE7', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, gap: 6 },
   activeStatusDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#22C55E' },
   activeStatusText: { fontSize: 12, fontWeight: '600', color: '#22C55E' },
@@ -346,38 +466,96 @@ const styles = StyleSheet.create({
   priceLabel: { fontSize: 12, color: '#6B7280' },
   priceValue: { fontSize: 18, fontWeight: '700', color: '#F97316' },
   tenancyDates: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#F9FAFB', borderRadius: 12, padding: 14 },
+  tenancyActions: { marginTop: 12, alignItems: 'flex-start' },
+  viewDetailsButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 325,
+    height: 50,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: '#FF6900',
+  },
+  viewDetailsText: { fontSize: 15, fontWeight: '600', color: '#ffffff' },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    padding: 20,
+    justifyContent: 'center',
+    textAlign: 'center',
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    maxHeight: '85%',
+    ...Platform.select({
+      web: { boxShadow: '0 16px 40px rgba(15, 23, 42, 0.25)' },
+      default: { shadowColor: '#0F172A', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.25, shadowRadius: 16, elevation: 10 },
+    }),
+  },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  modalTitle: { fontSize: 18, fontWeight: '700', color: '#1E3A5F' },
+  modalCloseButton: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#E9EEF5',
+  },
+  modalImage: { width: '100%', height: 180, borderRadius: 12, marginBottom: 12 },
+  modalSection: { marginBottom: 16 },
+  modalRoomTitle: { fontSize: 20, fontWeight: '700', color: '#1E3A5F' },
+  modalRoomType: { fontSize: 13, color: '#6B7280', marginTop: 2 },
+  modalInfoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 12 },
+  modalInfoItem: { width: '47%', backgroundColor: '#F8FAFC', borderRadius: 12, padding: 10 },
+  modalInfoLabel: { fontSize: 11, color: '#9CA3AF', marginBottom: 4 },
+  modalInfoValue: { fontSize: 14, fontWeight: '600', color: '#1E3A5F' },
+  modalSectionTitle: { fontSize: 14, fontWeight: '600', color: '#1E3A5F', marginBottom: 8 },
+  modalDateRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  modalDateLabel: { fontSize: 12, color: '#6B7280' },
+  modalDateValue: { fontSize: 12, fontWeight: '600', color: '#1E3A5F' },
+  modalAmenities: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  modalAmenityChip: { backgroundColor: '#E9EEF5', borderRadius: 16, paddingVertical: 6, paddingHorizontal: 10 },
+  modalAmenityText: { fontSize: 11, color: '#1E3A5F', fontWeight: '600' },
+  modalRulesSection: { marginBottom: 12 },
+  modalRuleTitle: { fontSize: 13, fontWeight: '700', color: '#1E3A5F', marginBottom: 6 },
+  modalRuleParagraph: { fontSize: 12, color: '#6B7280', lineHeight: 18 },
   dateItem: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   dateItemIcon: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   dateDivider: { width: 1, height: 40, backgroundColor: '#E5E7EB', marginHorizontal: 12 },
   dateLabel: { fontSize: 11, color: '#9CA3AF' },
   dateValue: { fontSize: 13, fontWeight: '600', color: '#1E3A5F' },
-  amenitiesCard: {
+  billingCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 16,
+    padding: 25,
     marginBottom: 16,
     ...Platform.select({
       web: { boxShadow: '0 2px 8px rgba(0,0,0,0.06)' },
       default: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 3 },
     }),
   },
-  amenitiesGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, gap: 10 },
-  amenityItem: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FFF7ED', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 20, gap: 6 },
-  amenityText: { fontSize: 12, color: '#1E3A5F', fontWeight: '500' },
-  quickActionsCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    ...Platform.select({
-      web: { boxShadow: '0 2px 8px rgba(0,0,0,0.06)' },
-      default: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 8, elevation: 3 },
-    }),
+  billingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
+  billingLabel: { fontSize: 12, color: '#6B7280' },
+  billingValue: { fontSize: 14, fontWeight: '600', color: '#1E3A5F', marginBottom: 8 },
+  billingAmount: { fontSize: 20, fontWeight: '700', color: '#FF6900' },
+  billingButton: {
+    marginTop: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#FF6900',
   },
-  actionsGrid: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14 },
-  actionItem: { alignItems: 'center', width: '23%' },
-  actionIcon: { width: 52, height: 52, borderRadius: 14, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
-  actionText: { fontSize: 11, color: '#4B5563', textAlign: 'center', fontWeight: '500' },
+  billingButtonText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
+  maintenanceRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+  maintenanceLabel: { fontSize: 12, color: '#6B7280' },
+  maintenanceValue: { fontSize: 13, fontWeight: '600', color: '#1E3A5F' },
+  maintenanceDescription: { marginTop: 10, fontSize: 12, color: '#6B7280', lineHeight: 18 },
+  maintenanceEmpty: { marginTop: 20, fontSize: 15, color: '#9CA3AF', textAlign: 'center', marginBottom: 10, fontStyle: 'italic', },
   bottomSpacer: { height: Platform.OS === 'ios' ? 120 : 100 },
   chatbotButton: {
     position: 'absolute',
